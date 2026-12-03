@@ -8,10 +8,10 @@ using MeetingTranslator.Core;
 
 namespace MeetingTranslator.App;
 
-public sealed class CaptionRow(CaptionLine line)
+public sealed class CaptionRow(CaptionLine line, string translationLabel)
 {
     public CaptionLine Line { get; } = line;
-    public string Label => Line.Kind == CaptionKind.Original ? "原文" : "訳";
+    public string Label => Line.Kind == CaptionKind.Original ? "原文" : translationLabel;
     public IBrush LabelBrush => Line.Kind == CaptionKind.Original ? Brushes.SlateGray : Brushes.Teal;
 }
 
@@ -23,6 +23,13 @@ public partial class MainViewModel : ObservableObject
     private readonly AudioMonitor audio = new();
     private readonly TranslationPlayer translation = new();
     private readonly GeminiLiveClient client = new();
+    // 相互通訳で、相手の発話を自分の言語へ訳すセッションと、その訳音声の再生（自分のヘッドホンなどへ）。
+    private readonly TranslationPlayer ownTranslation = new();
+    private readonly GeminiLiveClient ownClient = new();
+    private PcmSplitter? splitter;
+    private string translationLabel = "訳";
+    private string statusPrefix = "";
+    private string ownPrefix = "";
     private readonly IApiKeyStore keyStore = ApiKeyStore.ForCurrentUser();
     private readonly AppLog log = Program.Log;
 
@@ -48,6 +55,17 @@ public partial class MainViewModel : ObservableObject
     private TranslationLanguage selectedLanguage;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MutualSummary))]
+    private bool isMutual;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MutualSummary))]
+    private TranslationLanguage ownLanguage;
+
+    [ObservableProperty]
+    private AudioDevice? ownOutput;
+
+    [ObservableProperty]
     private string? apiKeyInput;
 
     [ObservableProperty]
@@ -68,6 +86,10 @@ public partial class MainViewModel : ObservableObject
     public bool CanSelectOutput => !audio.IsMonitoring;
     public bool CanSelectTranslationOutput => !translation.IsPlaying;
     public bool CanSelectLanguage => !audio.HasCaptionSource;
+    public bool CanEditMutual => !audio.HasCaptionSource && !translation.IsPlaying;
+    public string MutualSummary => IsMutual
+        ? $"{OwnLanguage.Name}の発話は訳先の言語へ訳して「訳音声の出力先」へ、それ以外の言語の発話は{OwnLanguage.Name}へ訳して「自分向けの訳音声の出力先」へ流します。Gemini へ送る音声は 2 倍になります。"
+        : "";
     public string PassthroughAction => audio.IsMonitoring ? "素通しを停止" : "素通しを開始";
     public string CaptionAction => audio.HasCaptionSource ? "字幕を OFF" : "字幕を ON";
     public string TranslationAction => translation.IsPlaying ? "訳音声を OFF" : "訳音声を ON";
@@ -76,6 +98,7 @@ public partial class MainViewModel : ObservableObject
     {
         log.LineWritten += AppendLog;
         selectedLanguage = TranslationLanguages.Find("en");
+        ownLanguage = TranslationLanguages.Find("ja");
         log.Write("アプリを起動しました。字幕 OFF、訳音声 OFF、素通し停止。");
         ReadKey();
 
@@ -86,6 +109,7 @@ public partial class MainViewModel : ObservableObject
             SelectedInput = Inputs.FirstOrDefault();
             SelectedOutput = Outputs.FirstOrDefault();
             TranslationOutput = Outputs.FirstOrDefault();
+            OwnOutput = Outputs.FirstOrDefault();
             if (Inputs.Count == 0 || Outputs.Count == 0)
                 Report("利用できるマイクまたは出力デバイスがありません。");
         }
@@ -111,10 +135,24 @@ public partial class MainViewModel : ObservableObject
             RefreshAudioControls();
             Report("訳音声の再生が停止しました。", error);
         };
-        client.StatusChanged += message => Dispatcher.UIThread.Post(() => Report(message));
+        ownTranslation.PlaybackStopped += error =>
+        {
+            RefreshAudioControls();
+            Report("自分向けの訳音声の再生が停止しました。", error);
+        };
+        client.StatusChanged += message => Dispatcher.UIThread.Post(() => Report(statusPrefix + message));
         client.SessionFailed += _ => Dispatcher.UIThread.Post(async () => await StopCaptionsAsync());
-        client.CaptionUpdated += update => Dispatcher.UIThread.Post(() => ShowCaption(update));
-        client.AudioReceived += pcm => Dispatcher.UIThread.Post(() => PlayTranslation(pcm));
+        client.CaptionUpdated += update => Dispatcher.UIThread.Post(() => ShowCaption(update, translationLabel));
+        client.AudioReceived += pcm => Dispatcher.UIThread.Post(() => PlayTranslation(translation, pcm));
+        ownClient.StatusChanged += message => Dispatcher.UIThread.Post(() => Report(ownPrefix + message));
+        ownClient.SessionFailed += _ => Dispatcher.UIThread.Post(async () => await StopCaptionsAsync());
+        // 原文は両方のセッションが書き起こすので、自分向けのセッションからは訳だけを出す。
+        ownClient.CaptionUpdated += update =>
+        {
+            if (update.Current.Kind == CaptionKind.Translation)
+                Dispatcher.UIThread.Post(() => ShowCaption(update, $"→{OwnLanguage.Code}"));
+        };
+        ownClient.AudioReceived += pcm => Dispatcher.UIThread.Post(() => PlayTranslation(ownTranslation, pcm));
     }
 
     private string? ReadKey()
@@ -218,10 +256,29 @@ public partial class MainViewModel : ObservableObject
         try
         {
             if (stopping)
+            {
                 translation.Stop();
+                ownTranslation.Stop();
+            }
             else
+            {
                 translation.Start(TranslationOutput!);
-            Report(stopping ? "訳音声 OFF" : $"訳音声 ON（{TranslationOutput!.Name}）");
+                if (IsMutual && OwnOutput is { } ownOutput)
+                {
+                    try
+                    {
+                        ownTranslation.Start(ownOutput);
+                    }
+                    catch
+                    {
+                        translation.Stop();
+                        throw;
+                    }
+                }
+            }
+            Report(stopping ? "訳音声 OFF" : IsMutual && OwnOutput is not null
+                ? $"訳音声 ON（相手向け {TranslationOutput!.Name}、自分向け {OwnOutput.Name}）"
+                : $"訳音声 ON（{TranslationOutput!.Name}）");
             if (!stopping && !audio.HasCaptionSource)
             {
                 Report(ReadKey() is null
@@ -236,11 +293,11 @@ public partial class MainViewModel : ObservableObject
         RefreshAudioControls();
     }
 
-    private void PlayTranslation(byte[] pcm)
+    private void PlayTranslation(TranslationPlayer player, byte[] pcm)
     {
         try
         {
-            translation.AddSamples(pcm);
+            player.AddSamples(pcm);
         }
         catch (Exception ex)
         {
@@ -271,11 +328,30 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            client.Start(audio.StartCaptionSource(SelectedInput), key, SelectedLanguage.Code, echoTargetLanguage: true);
-            Report($"字幕 ON（訳先 {SelectedLanguage.Name}、API キー {ApiKeySource}）");
+            var source = audio.StartCaptionSource(SelectedInput);
+            if (IsMutual)
+            {
+                // 同じマイクの音を 2 セッションへ送る。各セッションは訳先と同じ言語の発話では黙る。
+                string partner = SelectedLanguage.Code, own = OwnLanguage.Code;
+                translationLabel = $"→{partner}";
+                statusPrefix = $"[→{partner}] ";
+                ownPrefix = $"[→{own}] ";
+                splitter = new PcmSplitter(source, 2);
+                client.Start(splitter.Outputs[0], key, partner, echoTargetLanguage: false);
+                ownClient.Start(splitter.Outputs[1], key, own, echoTargetLanguage: false);
+                Report($"相互通訳 ON（{OwnLanguage.Name} ⇔ {SelectedLanguage.Name}、API キー {ApiKeySource}）");
+            }
+            else
+            {
+                translationLabel = "訳";
+                statusPrefix = "";
+                client.Start(source, key, SelectedLanguage.Code, echoTargetLanguage: true);
+                Report($"字幕 ON（訳先 {SelectedLanguage.Name}、API キー {ApiKeySource}）");
+            }
         }
         catch (Exception ex)
         {
+            await StopSessionsAsync();
             audio.StopCaptionSource();
             log.Write("字幕を開始できませんでした。", ex, key);
         }
@@ -286,7 +362,7 @@ public partial class MainViewModel : ObservableObject
     {
         try
         {
-            await client.StopAsync();
+            await StopSessionsAsync();
         }
         catch (Exception ex)
         {
@@ -299,20 +375,37 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
+    private async Task StopSessionsAsync()
+    {
+        try
+        {
+            await Task.WhenAll(client.StopAsync(), ownClient.StopAsync());
+        }
+        finally
+        {
+            if (splitter is { } active)
+            {
+                splitter = null;
+                await active.DisposeAsync();
+            }
+        }
+    }
+
     private void RefreshAudioControls()
     {
         OnPropertyChanged(nameof(CanSelectInput));
         OnPropertyChanged(nameof(CanSelectOutput));
         OnPropertyChanged(nameof(CanSelectTranslationOutput));
         OnPropertyChanged(nameof(CanSelectLanguage));
+        OnPropertyChanged(nameof(CanEditMutual));
         OnPropertyChanged(nameof(PassthroughAction));
         OnPropertyChanged(nameof(CaptionAction));
         OnPropertyChanged(nameof(TranslationAction));
     }
 
-    private void ShowCaption(CaptionUpdate update)
+    private void ShowCaption(CaptionUpdate update, string label)
     {
-        var row = new CaptionRow(update.Current);
+        var row = new CaptionRow(update.Current, label);
         if (update.Previous is { } previous)
         {
             for (int i = Captions.Count - 1; i >= 0; i--)
@@ -331,6 +424,7 @@ public partial class MainViewModel : ObservableObject
     {
         log.LineWritten -= AppendLog;
         translation.Dispose();
+        ownTranslation.Dispose();
         await StopCaptionsAsync();
         audio.Dispose();
     }
