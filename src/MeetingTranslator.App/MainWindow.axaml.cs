@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 
 namespace MeetingTranslator.App;
@@ -15,11 +16,30 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         viewModel.Captions.CollectionChanged += (_, _) =>
             Dispatcher.UIThread.Post(CaptionScroll.ScrollToEnd, DispatcherPriority.Background);
+        viewModel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainViewModel.LogText) && !LogBox.IsFocused)
+                LogBox.CaretIndex = viewModel.LogText.Length;
+        };
     }
 
-    protected override void OnClosed(EventArgs e)
+    private async void CopyLog(object? sender, RoutedEventArgs e)
     {
-        viewModel?.Close();
+        try
+        {
+            if (Clipboard is { } clipboard && viewModel is not null)
+                await clipboard.SetTextAsync(viewModel.LogText);
+        }
+        catch (Exception ex)
+        {
+            Program.Log.Write("ログをクリップボードにコピーできませんでした。", ex);
+        }
+    }
+
+    protected override async void OnClosed(EventArgs e)
+    {
         base.OnClosed(e);
+        if (viewModel is not null)
+            await viewModel.CloseAsync();
     }
 }

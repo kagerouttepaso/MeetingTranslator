@@ -8,26 +8,28 @@ namespace MeetingTranslator.Core;
 
 public sealed class GeminiLiveClient
 {
-    private readonly string? apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY")?.Trim();
     private CancellationTokenSource? cancellation;
     private Task? running;
 
-    public bool CanConnect => !string.IsNullOrWhiteSpace(apiKey);
+    public bool CanConnect => ReadEnvironmentKey() is not null;
+    public static string? ReadEnvironmentKey() =>
+        Environment.GetEnvironmentVariable("GEMINI_API_KEY")?.Trim() is { Length: > 0 } key ? key : null;
     public const string MissingKeyMessage = "字幕を使うには環境変数 GEMINI_API_KEY を設定してください。";
 
     public event Action<string>? StatusChanged;
     public event Action<CaptionUpdate>? CaptionUpdated;
     public event Action<CaptionLine>? CaptionCompleted;
+    public event Action<byte[]>? AudioReceived;
+    public event Action? SessionFailed;
 
-    public void Start(IPcmSource source)
+    public void Start(IPcmSource source, string apiKey, string targetLanguageCode)
     {
-        if (!CanConnect)
-            throw new InvalidOperationException(MissingKeyMessage);
+        ArgumentException.ThrowIfNullOrWhiteSpace(apiKey);
         if (running is not null)
             throw new InvalidOperationException("字幕は開始済みです。");
 
         var token = (cancellation = new CancellationTokenSource()).Token;
-        running = Task.Run(() => RunWithReconnectAsync(source, token));
+        running = Task.Run(() => RunWithReconnectAsync(source, apiKey, targetLanguageCode, token));
     }
 
     public async Task StopAsync()
@@ -57,20 +59,19 @@ public sealed class GeminiLiveClient
 
     public async Task TranscribeOnceAsync(IPcmSource source, CancellationToken cancellationToken)
     {
-        if (!CanConnect)
-            throw new InvalidOperationException(MissingKeyMessage);
-
+        var apiKey = ReadEnvironmentKey() ?? throw new InvalidOperationException(MissingKeyMessage);
         try
         {
-            await RunSessionAsync(source, cancellationToken).ConfigureAwait(false);
+            await RunSessionAsync(source, apiKey, "ja", cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception ex) when (IsConnectionError(ex))
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            throw new IOException(ConnectionMessage(ex));
+            throw new IOException(DiagnosticsText.ExceptionMessage(ex, apiKey));
         }
     }
 
-    private async Task RunWithReconnectAsync(IPcmSource source, CancellationToken cancellationToken)
+    private async Task RunWithReconnectAsync(
+        IPcmSource source, string apiKey, string targetLanguageCode, CancellationToken cancellationToken)
     {
         int retrySeconds = 1;
         while (!cancellationToken.IsCancellationRequested)
@@ -78,7 +79,7 @@ public sealed class GeminiLiveClient
             var elapsed = Stopwatch.StartNew();
             try
             {
-                await RunSessionAsync(source, cancellationToken).ConfigureAwait(false);
+                await RunSessionAsync(source, apiKey, targetLanguageCode, cancellationToken).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex) when (IsConnectionError(ex))
@@ -86,17 +87,28 @@ public sealed class GeminiLiveClient
                 if (elapsed.Elapsed >= TimeSpan.FromSeconds(30))
                     retrySeconds = 1;
 
-                StatusChanged?.Invoke($"{ConnectionMessage(ex)} {retrySeconds} 秒後に再接続します。");
+                StatusChanged?.Invoke($"{DiagnosticsText.ExceptionMessage(ex, apiKey)} {retrySeconds} 秒後に再接続します。");
                 await Task.Delay(TimeSpan.FromSeconds(retrySeconds), cancellationToken).ConfigureAwait(false);
                 retrySeconds = Math.Min(15, retrySeconds * 2);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                StatusChanged?.Invoke($"字幕を停止しました。{DiagnosticsText.ExceptionMessage(ex, apiKey)}");
+                SessionFailed?.Invoke();
+                return;
             }
         }
     }
 
-    private async Task RunSessionAsync(IPcmSource source, CancellationToken cancellationToken)
+    private async Task RunSessionAsync(
+        IPcmSource source, string apiKey, string targetLanguageCode, CancellationToken cancellationToken)
     {
         using var socket = new ClientWebSocket();
-        socket.Options.SetRequestHeader("x-goog-api-key", apiKey!);
+        socket.Options.SetRequestHeader("x-goog-api-key", apiKey);
         socket.Options.CollectHttpResponseDetails = true;
         socket.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
         socket.Options.KeepAliveTimeout = TimeSpan.FromSeconds(10);
@@ -108,18 +120,18 @@ public sealed class GeminiLiveClient
             try
             {
                 await socket.ConnectAsync(LiveProtocol.Endpoint, setup.Token).ConfigureAwait(false);
-                await SendAsync(socket, LiveProtocol.Setup(), setup.Token).ConfigureAwait(false);
-                var message = await ReceiveAsync(socket, setup.Token).ConfigureAwait(false);
+                await SendAsync(socket, LiveProtocol.Setup(targetLanguageCode), setup.Token).ConfigureAwait(false);
+                var message = await ReceiveAsync(socket, apiKey, setup.Token).ConfigureAwait(false);
                 if (!message.SetupComplete)
                     throw new LiveConnectionException("Gemini の初期設定が受理されませんでした。");
             }
-            catch (WebSocketException) when ((int)socket.HttpStatusCode != 0 && socket.HttpStatusCode != HttpStatusCode.SwitchingProtocols)
+            catch (WebSocketException ex) when ((int)socket.HttpStatusCode != 0 && socket.HttpStatusCode != HttpStatusCode.SwitchingProtocols)
             {
-                throw new LiveConnectionException($"Gemini の接続に失敗しました（HTTP {(int)socket.HttpStatusCode}）。");
+                throw LiveConnectionException.Http(socket.HttpStatusCode, ex, apiKey);
             }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new LiveConnectionException("Gemini の接続がタイムアウトしました。");
+                throw new LiveConnectionException($"Gemini の接続がタイムアウトしました。{DiagnosticsText.ExceptionMessage(ex, apiKey)}");
             }
         }
 
@@ -128,7 +140,7 @@ public sealed class GeminiLiveClient
         captions.Updated += update => CaptionUpdated?.Invoke(update);
         captions.Completed += line => CaptionCompleted?.Invoke(line);
         using var session = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        Task receive = ReadCaptionsAsync(socket, captions, session.Token);
+        Task receive = ReadMessagesAsync(socket, captions, apiKey, session.Token);
         Task send = SendAudioAsync(socket, source, session.Token);
 
         try
@@ -164,47 +176,57 @@ public sealed class GeminiLiveClient
         await SendAsync(socket, LiveProtocol.AudioStreamEnd(), token).ConfigureAwait(false);
     }
 
-    private static async Task ReadCaptionsAsync(ClientWebSocket socket, CaptionAssembler captions, CancellationToken token)
+    private async Task ReadMessagesAsync(
+        ClientWebSocket socket, CaptionAssembler captions, string apiKey, CancellationToken token)
     {
         while (true)
         {
-            var message = await ReceiveAsync(socket, token).ConfigureAwait(false);
+            var message = await ReceiveAsync(socket, apiKey, token).ConfigureAwait(false);
             if (message.GoAway)
                 throw new LiveConnectionException("Gemini からセッション終了の通知を受けました。");
             captions.Accept(message);
+            if (message.AudioChunks is { } chunks)
+            {
+                foreach (var pcm in chunks)
+                    AudioReceived?.Invoke(pcm);
+            }
         }
     }
 
     private static ValueTask SendAsync(ClientWebSocket socket, ReadOnlyMemory<byte> json, CancellationToken token) =>
         socket.SendAsync(json, WebSocketMessageType.Text, true, token);
 
-    private static async Task<LiveMessage> ReceiveAsync(ClientWebSocket socket, CancellationToken token)
+    private static async Task<LiveMessage> ReceiveAsync(
+        ClientWebSocket socket, string apiKey, CancellationToken token)
     {
         var json = new ArrayBufferWriter<byte>();
         ValueWebSocketReceiveResult result;
         do
         {
-            result = await socket.ReceiveAsync(json.GetMemory(8192), token).ConfigureAwait(false);
+            try
+            {
+                result = await socket.ReceiveAsync(json.GetMemory(8192), token).ConfigureAwait(false);
+            }
+            catch (WebSocketException ex) when (ex.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely &&
+                                                !token.IsCancellationRequested)
+            {
+                throw LiveConnectionException.Closed(null, DiagnosticsText.ExceptionMessage(ex, apiKey), apiKey);
+            }
             if (result.MessageType == WebSocketMessageType.Close)
-                throw new LiveConnectionException($"Gemini との接続が切れました（WebSocket {(int?)socket.CloseStatus ?? 1006}）。");
+                throw LiveConnectionException.Closed(socket.CloseStatus, socket.CloseStatusDescription, apiKey);
             json.Advance(result.Count);
             if (json.WrittenCount > 2 * 1024 * 1024)
                 throw new LiveConnectionException("Gemini から大きすぎる応答を受けました。");
         }
         while (!result.EndOfMessage);
 
-        return LiveProtocol.Parse(json.WrittenMemory);
+        var message = LiveProtocol.Parse(json.WrittenMemory);
+        if (message.ServerError is { } error)
+            throw new LiveConnectionException($"Gemini のエラー応答。{DiagnosticsText.Redact(error, apiKey)}");
+
+        return message;
     }
 
     private static bool IsConnectionError(Exception exception) =>
         exception is LiveConnectionException or WebSocketException or HttpRequestException or JsonException;
-
-    private static string ConnectionMessage(Exception exception) => exception switch
-    {
-        LiveConnectionException safe => safe.Message,
-        JsonException => "Gemini の応答を読み取れませんでした。",
-        _ => "Gemini との通信に失敗しました。"
-    };
-
-    private sealed class LiveConnectionException(string message) : IOException(message);
 }

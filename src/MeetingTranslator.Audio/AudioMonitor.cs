@@ -14,8 +14,8 @@ public sealed class AudioMonitor : IDisposable
     private MMDevice? renderDevice;
 
     public event Action<double>? LevelChanged;
-    public event Action<string>? CaptureFailed;
-    public event Action<string>? PlaybackFailed;
+    public event Action<Exception?>? CaptureFailed;
+    public event Action<Exception?>? PlaybackFailed;
 
     public bool IsCapturing => capture is not null;
     public bool IsMonitoring => playback is not null;
@@ -133,7 +133,7 @@ public sealed class AudioMonitor : IDisposable
             return;
         StopCaptionSource();
         StopPassthrough();
-        CaptureFailed?.Invoke($"マイク入力が停止しました。{e.Exception?.Message}");
+        CaptureFailed?.Invoke(e.Exception);
     }
 
     private void PlaybackStopped(object? sender, StoppedEventArgs e)
@@ -141,7 +141,7 @@ public sealed class AudioMonitor : IDisposable
         if (!ReferenceEquals(playback, sender))
             return;
         StopPassthrough();
-        PlaybackFailed?.Invoke($"素通し再生が停止しました。{e.Exception?.Message}");
+        PlaybackFailed?.Invoke(e.Exception);
     }
 
     public void Dispose()

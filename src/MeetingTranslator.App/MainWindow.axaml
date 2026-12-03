@@ -3,14 +3,14 @@
         xmlns:app="using:MeetingTranslator.App"
         xmlns:audio="using:MeetingTranslator.Audio"
         x:Class="MeetingTranslator.App.MainWindow" x:DataType="app:MainViewModel"
-        Title="Meeting Translator" Width="760" Height="570"
-        MinWidth="570" MinHeight="450" Background="#F3F6F9"
+        Title="Meeting Translator" Width="820" Height="730"
+        MinWidth="620" MinHeight="630" Background="#F3F6F9"
         WindowStartupLocation="CenterScreen">
-    <Grid Margin="24,20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+    <Grid Margin="24,20" RowDefinitions="Auto,Auto,3*,2*,Auto" RowSpacing="14">
         <TextBlock Text="Meeting Translator" FontSize="24" FontWeight="SemiBold" />
 
         <Border Grid.Row="1" Padding="16" Background="White" CornerRadius="8">
-            <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="14" RowSpacing="12">
+            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="14" RowSpacing="12">
                 <StackPanel Spacing="5">
                     <TextBlock Text="マイク" />
                     <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding SelectedInput}"
@@ -24,10 +24,10 @@
                     </ComboBox>
                 </StackPanel>
                 <StackPanel Grid.Column="1" Spacing="5">
-                    <TextBlock Text="出力デバイス" />
+                    <TextBlock Text="素通しの出力先" />
                     <ComboBox ItemsSource="{Binding Outputs}" SelectedItem="{Binding SelectedOutput}"
                               IsEnabled="{Binding CanSelectOutput}" HorizontalAlignment="Stretch"
-                              AutomationProperties.Name="出力デバイス">
+                              AutomationProperties.Name="素通しの出力先">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="audio:AudioDevice">
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
@@ -35,16 +35,53 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                 </StackPanel>
-                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+                <StackPanel Grid.Row="1" Spacing="5">
+                    <TextBlock Text="訳先の言語" />
+                    <ComboBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
+                              IsEnabled="{Binding CanSelectLanguage}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="訳先の言語">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="app:TranslationLanguage">
+                                <TextBlock Text="{Binding Name}" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
+                    <TextBlock Text="訳音声の出力先" />
+                    <ComboBox ItemsSource="{Binding Outputs}" SelectedItem="{Binding TranslationOutput}"
+                              IsEnabled="{Binding CanSelectTranslationOutput}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="訳音声の出力先">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="audio:AudioDevice">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
                     <Button Command="{Binding TogglePassthroughCommand}" Content="{Binding PassthroughAction}" />
                     <Button Command="{Binding ToggleCaptionsCommand}" Content="{Binding CaptionAction}" />
+                    <Button Command="{Binding ToggleTranslationCommand}" Content="{Binding TranslationAction}" />
                 </StackPanel>
-                <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,78" ColumnSpacing="12">
+                <Grid Grid.Row="3" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,78" ColumnSpacing="12">
                     <TextBlock Text="入力レベル" VerticalAlignment="Center" />
                     <ProgressBar Grid.Column="1" Minimum="-60" Maximum="0" Value="{Binding MeterValue}"
                                  Height="8" VerticalAlignment="Center"
                                  AutomationProperties.Name="入力レベル" />
                     <TextBlock Grid.Column="2" Text="{Binding MeterLabel}" HorizontalAlignment="Right" />
+                </Grid>
+                <Grid Grid.Row="4" Grid.ColumnSpan="2" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto"
+                      ColumnSpacing="8" RowSpacing="5">
+                    <TextBlock Text="Gemini API キー" />
+                    <TextBlock Grid.Column="1" Grid.ColumnSpan="2"
+                               Text="{Binding ApiKeySource}" AutomationProperties.Name="使用する API キー" />
+                    <app:ApiKeyTextBox Grid.Row="1" Text="{Binding ApiKeyInput}" PasswordChar="●" IsUndoEnabled="False"
+                             IsEnabled="{Binding CanSelectLanguage}" AutomationProperties.Name="Gemini API キー" />
+                    <Button Grid.Row="1" Grid.Column="1" Command="{Binding SaveApiKeyCommand}" Content="保存"
+                            IsEnabled="{Binding CanSelectLanguage}" />
+                    <Button Grid.Row="1" Grid.Column="2" Command="{Binding DeleteApiKeyCommand}" Content="削除"
+                            IsEnabled="{Binding CanSelectLanguage}" />
                 </Grid>
             </Grid>
         </Border>
@@ -68,7 +105,20 @@
             </Grid>
         </Border>
 
-        <TextBlock Grid.Row="3" Text="{Binding Status}" Foreground="#374151"
+        <Border Grid.Row="3" Padding="16,10" Background="White" CornerRadius="8">
+            <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                <TextBlock Text="ログ" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
+                    <Button Content="全文をコピー" Click="CopyLog" />
+                    <Button Content="消去" Command="{Binding ClearLogCommand}" />
+                </StackPanel>
+                <TextBox Grid.Row="1" x:Name="LogBox" Text="{Binding LogText, Mode=OneWay}"
+                         IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" AutomationProperties.Name="ログ" />
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="4" Text="{Binding Status}" Foreground="#374151"
                    TextTrimming="CharacterEllipsis" AutomationProperties.Name="状態" />
     </Grid>
 </Window>

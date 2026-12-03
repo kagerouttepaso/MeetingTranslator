@@ -5,10 +5,14 @@ namespace MeetingTranslator.Core.Tests;
 
 public class LiveProtocolTests
 {
-    [Fact]
-    public void SetupEnablesBothTranscriptionsAndJapaneseTranslation()
+    [Theory]
+    [InlineData("en")]
+    [InlineData("ja")]
+    [InlineData("ko")]
+    [InlineData("zh-Hans")]
+    public void SetupEnablesBothTranscriptionsAndUsesSelectedLanguage(string code)
     {
-        using var document = JsonDocument.Parse(LiveProtocol.Setup());
+        using var document = JsonDocument.Parse(LiveProtocol.Setup(code));
         var setup = document.RootElement.GetProperty("setup");
         Assert.Equal("models/gemini-4-live-translate", setup.GetProperty("model").GetString());
         Assert.Empty(setup.GetProperty("inputAudioTranscription").EnumerateObject());
@@ -16,7 +20,7 @@ public class LiveProtocolTests
         var config = setup.GetProperty("generationConfig");
         Assert.Equal("AUDIO", Assert.Single(config.GetProperty("responseModalities").EnumerateArray()).GetString());
         var translation = config.GetProperty("translationConfig");
-        Assert.Equal("ja", translation.GetProperty("targetLanguageCode").GetString());
+        Assert.Equal(code, translation.GetProperty("targetLanguageCode").GetString());
         Assert.True(translation.GetProperty("echoTargetLanguage").GetBoolean());
     }
 
@@ -41,6 +45,43 @@ public class LiveProtocolTests
 
         Assert.Equal(new LiveMessage(false, false, true, " world", " 世界"), message);
     }
+
+    [Fact]
+    public void ParsesTranslatedPcmPartsInOrderAndSkipsOtherParts()
+    {
+        var message = LiveProtocol.Parse("""
+            {"serverContent":{"modelTurn":{"parts":[
+                {"text":"ignored"},
+                {"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AID/fw=="}},
+                {"inlineData":{"mimeType":"image/png","data":"////"}},
+                {"inlineData":{"mimeType":"audio/pcm","data":"AQI="}}
+            ]},"outputTranscription":{"text":"translation"}}}
+            """u8.ToArray());
+
+        Assert.Equal("translation", message.Translation);
+        Assert.NotNull(message.AudioChunks);
+        Assert.Collection(message.AudioChunks,
+            chunk => Assert.Equal(new byte[] { 0, 128, 255, 127 }, chunk),
+            chunk => Assert.Equal(new byte[] { 1, 2 }, chunk));
+    }
+
+    [Theory]
+    [InlineData("!")]
+    [InlineData("AA==")]
+    public void RejectsInvalidPcm(string data)
+    {
+        var json = """
+            {"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm","data":"INVALID_DATA"}}]}}}
+            """.Replace("INVALID_DATA", data, StringComparison.Ordinal);
+
+        Assert.Throws<JsonException>(() => LiveProtocol.Parse(System.Text.Encoding.UTF8.GetBytes(json)));
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"code":400,"message":"Invalid argument"}}""")]
+    [InlineData("""{"code":400,"message":"Invalid argument"}""")]
+    public void ReadsServerErrorMessage(string json) =>
+        Assert.Equal("Invalid argument", LiveProtocol.Parse(System.Text.Encoding.UTF8.GetBytes(json)).ServerError);
 
     [Fact]
     public void ParsesGoAwayAndSetupAcknowledgment()
