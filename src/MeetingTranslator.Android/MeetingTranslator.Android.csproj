@@ -7,8 +7,8 @@
     <OutputType>Exe</OutputType>
     <ApplicationId>io.github.kagerouttepaso.meetingtranslator</ApplicationId>
     <ApplicationTitle>ポケット通訳</ApplicationTitle>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
-    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
     <AndroidManifest>AndroidManifest.xml</AndroidManifest>
     <!-- Debug APK を IDE の高速配置なしで端末にインストールできるようにする。 -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>

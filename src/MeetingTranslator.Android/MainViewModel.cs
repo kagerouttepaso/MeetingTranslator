@@ -5,8 +5,6 @@ using MeetingTranslator.Core;
 
 namespace MeetingTranslator.Android;
 
-public sealed record TranslationLanguage(string Code, string Name);
-
 public sealed class CaptionRow(CaptionLine line)
 {
     public CaptionLine Line { get; } = line;
@@ -18,15 +16,9 @@ public sealed class MainViewModel : INotifyPropertyChanged
 {
     private readonly TranslationController controller = TranslationController.Instance;
 
-    public IReadOnlyList<TranslationLanguage> Languages { get; } =
-    [
-        new("ja", "日本語"),
-        new("en", "英語"),
-        new("ko", "韓国語"),
-        new("zh-Hans", "中国語（簡体）")
-    ];
+    public IReadOnlyList<TranslationLanguage> Languages => TranslationLanguages.All;
 
-    public MainViewModel() => SelectedLanguage = Languages[0];
+    public MainViewModel() => SelectedLanguage = TranslationLanguages.Find("ja");
 
     public TranslationLanguage SelectedLanguage { get; set; }
     public string? ApiKeyInput { get; set; }

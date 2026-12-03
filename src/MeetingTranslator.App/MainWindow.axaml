@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:MeetingTranslator.App"
         xmlns:audio="using:MeetingTranslator.Audio"
+        xmlns:core="using:MeetingTranslator.Core"
         x:Class="MeetingTranslator.App.MainWindow" x:DataType="app:MainViewModel"
         Title="Meeting Translator" Width="820" Height="730"
         MinWidth="620" MinHeight="630" Background="#F3F6F9"
@@ -41,8 +42,8 @@
                               IsEnabled="{Binding CanSelectLanguage}" HorizontalAlignment="Stretch"
                               AutomationProperties.Name="訳先の言語">
                         <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="app:TranslationLanguage">
-                                <TextBlock Text="{Binding Name}" />
+                            <DataTemplate x:DataType="core:TranslationLanguage">
+                                <TextBlock Text="{Binding Label}" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>

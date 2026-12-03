@@ -15,8 +15,6 @@ public sealed class CaptionRow(CaptionLine line)
     public IBrush LabelBrush => Line.Kind == CaptionKind.Original ? Brushes.SlateGray : Brushes.Teal;
 }
 
-public sealed record TranslationLanguage(string Code, string Name);
-
 public partial class MainViewModel : ObservableObject
 {
     private const string MissingKeyInstructions =
@@ -30,8 +28,7 @@ public partial class MainViewModel : ObservableObject
 
     public IReadOnlyList<AudioDevice> Inputs { get; } = [];
     public IReadOnlyList<AudioDevice> Outputs { get; } = [];
-    public IReadOnlyList<TranslationLanguage> Languages { get; } =
-        [new("en", "英語"), new("ja", "日本語"), new("ko", "韓国語"), new("zh-Hans", "中国語（簡体）")];
+    public IReadOnlyList<TranslationLanguage> Languages => TranslationLanguages.All;
 
     public ObservableCollection<CaptionRow> Captions { get; } = [];
 
@@ -78,7 +75,7 @@ public partial class MainViewModel : ObservableObject
     public MainViewModel()
     {
         log.LineWritten += AppendLog;
-        selectedLanguage = Languages[0];
+        selectedLanguage = TranslationLanguages.Find("en");
         log.Write("アプリを起動しました。字幕 OFF、訳音声 OFF、素通し停止。");
         ReadKey();
 

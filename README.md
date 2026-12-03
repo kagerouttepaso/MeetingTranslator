@@ -28,7 +28,7 @@ dotnet run --project src/MeetingTranslator.App
 ### キーと訳先の設定
 
 1. 「Gemini API キー」欄にキーを貼り付け、「保存」を押します。入力は伏せ字で、保存すると欄が空になります。
-2. 「マイク」と「訳先の言語」を選びます。既定の訳先は英語です。Gemini が話す言語を判別します。訳先やキーを変更するときは、先に「字幕を OFF」を押します。
+2. 「マイク」と「訳先の言語」を選びます。既定の訳先は英語で、Gemini 4 Live Translate が対応する 78 言語から選べます。Gemini が話す言語を判別します。訳先やキーを変更するときは、先に「字幕を OFF」を押します。
 
 保存したキーを優先します。「削除」を押すと保存したキーが消え、環境変数 `GEMINI_API_KEY` が設定されていればその値を使います。キーの状態は「保存したキー」「環境変数 GEMINI_API_KEY」「未設定」のいずれかで表示されます。キーは Windows の現在のユーザーで暗号化し、`%APPDATA%\MeetingTranslator\gemini-api-key.dpapi` に保存します。
 
@@ -56,7 +56,7 @@ dotnet build src/MeetingTranslator.Android -c Debug
 ### キーと訳先の設定
 
 1. 「Gemini API キー」欄にキーを貼り付け、「保存」を押します。入力は伏せ字で、保存後は欄が空になり「保存したキー」と表示されます。「削除」を押すと「未設定」に戻ります。
-2. 「訳先の言語」で日本語（既定）、英語、韓国語、中国語（簡体）から選びます。キーや訳先を変えるときは、先に「停止」を押します。
+2. 「訳先の言語」を選びます（既定は日本語）。Gemini 4 Live Translate が訳先に対応する 78 言語から選べます。キーや訳先を変えるときは、先に「停止」を押します。
 
 API キーは Android Keystore の鍵で AES-GCM 暗号化し、SharedPreferences に保存します。
 

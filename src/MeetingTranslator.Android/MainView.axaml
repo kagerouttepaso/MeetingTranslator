@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:MeetingTranslator.Android"
+             xmlns:core="using:MeetingTranslator.Core"
              x:Class="MeetingTranslator.Android.MainView" x:DataType="local:MainViewModel">
     <Border TopLevel.AutoSafeAreaPadding="True">
         <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -23,8 +24,8 @@
                               SelectedItem="{Binding SelectedLanguage, Mode=TwoWay}" IsEnabled="{Binding CanEditSettings}"
                               AutomationProperties.Name="訳先の言語">
                         <ComboBox.ItemTemplate>
-                            <DataTemplate x:DataType="local:TranslationLanguage">
-                                <TextBlock Text="{Binding Name}" />
+                            <DataTemplate x:DataType="core:TranslationLanguage">
+                                <TextBlock Text="{Binding Label}" />
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                     </ComboBox>
