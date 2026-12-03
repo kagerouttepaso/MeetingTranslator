@@ -1,0 +1,19 @@
+# Build and test output
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+artifacts/
+*.trx
+*.coverage
+*.coveragexml
+
+# IDE settings
+.vs/
+.idea/
+*.user
+*.suo
+
+# Local credentials
+.env
+.env.*
+!.env.example

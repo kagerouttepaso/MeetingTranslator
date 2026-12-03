@@ -1,0 +1,74 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:app="using:MeetingTranslator.App"
+        xmlns:audio="using:MeetingTranslator.Audio"
+        x:Class="MeetingTranslator.App.MainWindow" x:DataType="app:MainViewModel"
+        Title="Meeting Translator" Width="760" Height="570"
+        MinWidth="570" MinHeight="450" Background="#F3F6F9"
+        WindowStartupLocation="CenterScreen">
+    <Grid Margin="24,20" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="14">
+        <TextBlock Text="Meeting Translator" FontSize="24" FontWeight="SemiBold" />
+
+        <Border Grid.Row="1" Padding="16" Background="White" CornerRadius="8">
+            <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,*" ColumnSpacing="14" RowSpacing="12">
+                <StackPanel Spacing="5">
+                    <TextBlock Text="マイク" />
+                    <ComboBox ItemsSource="{Binding Inputs}" SelectedItem="{Binding SelectedInput}"
+                              IsEnabled="{Binding CanSelectInput}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="マイク">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="audio:AudioDevice">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="5">
+                    <TextBlock Text="出力デバイス" />
+                    <ComboBox ItemsSource="{Binding Outputs}" SelectedItem="{Binding SelectedOutput}"
+                              IsEnabled="{Binding CanSelectOutput}" HorizontalAlignment="Stretch"
+                              AutomationProperties.Name="出力デバイス">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate x:DataType="audio:AudioDevice">
+                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
+                    <Button Command="{Binding TogglePassthroughCommand}" Content="{Binding PassthroughAction}" />
+                    <Button Command="{Binding ToggleCaptionsCommand}" Content="{Binding CaptionAction}" />
+                </StackPanel>
+                <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,78" ColumnSpacing="12">
+                    <TextBlock Text="入力レベル" VerticalAlignment="Center" />
+                    <ProgressBar Grid.Column="1" Minimum="-60" Maximum="0" Value="{Binding MeterValue}"
+                                 Height="8" VerticalAlignment="Center"
+                                 AutomationProperties.Name="入力レベル" />
+                    <TextBlock Grid.Column="2" Text="{Binding MeterLabel}" HorizontalAlignment="Right" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="2" Padding="16,12" Background="White" CornerRadius="8">
+            <Grid RowDefinitions="Auto,*" RowSpacing="7">
+                <TextBlock Text="字幕" FontSize="17" FontWeight="SemiBold" />
+                <ScrollViewer Grid.Row="1" x:Name="CaptionScroll" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Captions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="app:CaptionRow">
+                                <Grid ColumnDefinitions="46,*" Margin="0,5" ColumnSpacing="7">
+                                    <TextBlock Text="{Binding Label}" FontWeight="SemiBold"
+                                               Foreground="{Binding LabelBrush}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Line.Text}" TextWrapping="Wrap" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <TextBlock Grid.Row="3" Text="{Binding Status}" Foreground="#374151"
+                   TextTrimming="CharacterEllipsis" AutomationProperties.Name="状態" />
+    </Grid>
+</Window>
