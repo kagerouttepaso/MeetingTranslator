@@ -5,10 +5,10 @@ using MeetingTranslator.Core;
 
 namespace MeetingTranslator.Android;
 
-public sealed class CaptionRow(CaptionLine line)
+public sealed class CaptionRow(CaptionLine line, string translationLabel)
 {
     public CaptionLine Line { get; } = line;
-    public string Label => Line.Kind == CaptionKind.Original ? "原文" : "訳";
+    public string Label => Line.Kind == CaptionKind.Original ? "原文" : translationLabel;
     public IBrush LabelBrush => Line.Kind == CaptionKind.Original ? Brushes.SlateGray : Brushes.Teal;
 }
 
@@ -18,9 +18,16 @@ public sealed class MainViewModel : INotifyPropertyChanged
 
     public IReadOnlyList<TranslationLanguage> Languages => TranslationLanguages.All;
 
-    public MainViewModel() => SelectedLanguage = TranslationLanguages.Find("ja");
+    public MainViewModel()
+    {
+        SelectedLanguage = TranslationLanguages.Find("ja");
+        PartnerLanguage = TranslationLanguages.Find("ko");
+    }
 
     public TranslationLanguage SelectedLanguage { get; set; }
+    public TranslationLanguage PartnerLanguage { get; set; }
+    public bool IsMutual { get; set; }
+    public bool PlayPartnerAudio { get; set; } = true;
     public string? ApiKeyInput { get; set; }
     public string ApiKeyStatus => controller.HasKey ? "保存したキー" : "未設定";
     public string Status => controller.Status;
@@ -81,7 +88,8 @@ public sealed class MainViewModel : INotifyPropertyChanged
         controller.RefreshKeyStatus();
     }
 
-    public void Start() => MainActivity.Current?.RequestStart(SelectedLanguage.Code);
+    public void Start() => MainActivity.Current?.RequestStart(new TranslationRequest(
+        SelectedLanguage.Code, IsMutual ? PartnerLanguage.Code : null, PlayPartnerAudio));
     public void Stop() => MainActivity.Current?.RequestStop();
     public void ClearLog() => controller.ClearLog();
     public void ReportCopyFailure() => controller.Report("ログをクリップボードにコピーできませんでした。");

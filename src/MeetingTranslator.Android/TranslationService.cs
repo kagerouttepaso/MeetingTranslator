@@ -10,6 +10,8 @@ public sealed class TranslationService : Service
 {
     internal const string StopAction = "io.github.kagerouttepaso.meetingtranslator.STOP";
     internal const string LanguageExtra = "language";
+    internal const string PartnerLanguageExtra = "partnerLanguage";
+    internal const string PlayPartnerAudioExtra = "playPartnerAudio";
     private const string ChannelId = "translation";
     private const int NotificationId = 1;
     private readonly TranslationController controller = TranslationController.Instance;
@@ -34,7 +36,9 @@ public sealed class TranslationService : Service
                 // 画面からマイク許可を得て起動し、録音の前にマイク種別で昇格する。
                 using var notification = CreateNotification();
                 StartForeground(NotificationId, notification, ForegroundService.TypeMicrophone);
-                if (!controller.Start(intent?.GetStringExtra(LanguageExtra) ?? "ja"))
+                if (!controller.Start(new TranslationRequest(intent?.GetStringExtra(LanguageExtra) ?? "ja",
+                        intent?.GetStringExtra(PartnerLanguageExtra),
+                        intent?.GetBooleanExtra(PlayPartnerAudioExtra, true) ?? true)))
                     stopping ??= StopTranslationAsync(null);
             }
             catch (Exception)

@@ -13,7 +13,7 @@ public sealed class MainActivity : AvaloniaMainActivity
 {
     private const int TranslationPermissions = 1;
     internal static MainActivity? Current { get; private set; }
-    private string? requestedLanguage;
+    private TranslationRequest? pendingRequest;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -31,9 +31,9 @@ public sealed class MainActivity : AvaloniaMainActivity
         base.OnDestroy();
     }
 
-    internal void RequestStart(string language)
+    internal void RequestStart(TranslationRequest request)
     {
-        if (requestedLanguage is not null)
+        if (pendingRequest is not null)
             return;
         var missing = new List<string>();
         if (CheckSelfPermission(Manifest.Permission.RecordAudio) != Permission.Granted)
@@ -44,21 +44,21 @@ public sealed class MainActivity : AvaloniaMainActivity
 
         if (missing.Count == 0)
         {
-            StartTranslation(language);
+            StartTranslation(request);
             return;
         }
 
         // while-in-use の録音許可を、表示中の Activity から求める。
-        requestedLanguage = language;
+        pendingRequest = request;
         RequestPermissions([.. missing], TranslationPermissions);
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != TranslationPermissions || requestedLanguage is not { } language)
+        if (requestCode != TranslationPermissions || pendingRequest is not { } request)
             return;
-        requestedLanguage = null;
+        pendingRequest = null;
 
         if (CheckSelfPermission(Manifest.Permission.RecordAudio) != Permission.Granted)
         {
@@ -68,12 +68,15 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (OperatingSystem.IsAndroidVersionAtLeast(33) &&
             CheckSelfPermission(Manifest.Permission.PostNotifications) != Permission.Granted)
             TranslationController.Instance.Report("通知が許可されていません。通訳はアプリの画面から停止できます。");
-        StartTranslation(language);
+        StartTranslation(request);
     }
 
-    private void StartTranslation(string language)
+    private void StartTranslation(TranslationRequest request)
     {
-        using var intent = new Intent(this, typeof(TranslationService)).PutExtra(TranslationService.LanguageExtra, language);
+        using var intent = new Intent(this, typeof(TranslationService))
+            .PutExtra(TranslationService.LanguageExtra, request.Language)
+            .PutExtra(TranslationService.PartnerLanguageExtra, request.PartnerLanguage)
+            .PutExtra(TranslationService.PlayPartnerAudioExtra, request.PlayPartnerAudio);
         try
         {
             StartForegroundService(intent);

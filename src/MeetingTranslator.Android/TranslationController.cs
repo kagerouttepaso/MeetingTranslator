@@ -5,15 +5,20 @@ using MeetingTranslator.Core;
 
 namespace MeetingTranslator.Android;
 
+// 自分が聞く言語（Language）へ訳す。PartnerLanguage があれば相互通訳として、相手の言語へ訳すセッションも並べる。
+internal sealed record TranslationRequest(string Language, string? PartnerLanguage, bool PlayPartnerAudio);
+
 // サービスと画面が同じプロセスで参照する。状態の更新と通知は UI スレッドで行う。
 internal sealed class TranslationController
 {
     internal static TranslationController Instance { get; } = new();
     private readonly global::Android.Content.Context context = global::Android.App.Application.Context;
     private readonly StringBuilder log = new();
-    private GeminiLiveClient? client;
+    private readonly List<GeminiLiveClient> clients = [];
+    private readonly List<AndroidTranslationPlayer> players = [];
+    private object? run;
     private AndroidMicrophone? microphone;
-    private AndroidTranslationPlayer? player;
+    private PcmSplitter? splitter;
 
     private TranslationController()
     {
@@ -49,7 +54,7 @@ internal sealed class TranslationController
         }
     }
 
-    public bool Start(string language)
+    public bool Start(TranslationRequest request)
     {
         if (IsRunning)
             return true;
@@ -70,29 +75,58 @@ internal sealed class TranslationController
             return false;
         }
 
-        var active = new GeminiLiveClient();
+        bool mutual = request.PartnerLanguage is not null;
+        // 相互通訳では各セッションが訳先と同じ言語の発話で黙り、相手の言語の発話だけを訳す。
+        var targets = mutual
+            ? new[] { (Code: request.Language, Play: true), (Code: request.PartnerLanguage!, Play: request.PlayPartnerAudio) }
+            : [(Code: request.Language, Play: true)];
+        var active = run = new object();
         try
         {
-            client = active;
-            var output = player = new AndroidTranslationPlayer(error => Notify(() =>
-            {
-                Report($"訳音声を停止しました。{DiagnosticsText.ExceptionMessage(error, key)}");
-                StopRequested?.Invoke();
-            }));
             microphone = new AndroidMicrophone(context);
             microphone.LevelChanged += value => Notify(() =>
             {
                 Level = double.IsFinite(value) ? Math.Clamp(value, -60, 0) : -60;
                 LevelChanged?.Invoke();
             });
-            active.StatusChanged += status => Notify(() => Report(status));
-            active.SessionFailed += _ => Notify(() => StopRequested?.Invoke());
-            active.CaptionUpdated += update => Notify(() => ShowCaption(update));
-            active.AudioReceived += output.Enqueue;
+            IReadOnlyList<IPcmSource> sources = mutual
+                ? (splitter = new PcmSplitter(microphone, targets.Length)).Outputs
+                : [microphone];
 
             captions.Clear();
-            active.Start(microphone, key, language, echoTargetLanguage: false);
-            Report("通訳を開始しました。");
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var (code, play) = targets[i];
+                var client = new GeminiLiveClient();
+                clients.Add(client);
+                if (play)
+                {
+                    var output = new AndroidTranslationPlayer(error => Notify(() =>
+                    {
+                        Report($"訳音声を停止しました。{DiagnosticsText.ExceptionMessage(error, key)}");
+                        StopRequested?.Invoke();
+                    }));
+                    players.Add(output);
+                    client.AudioReceived += output.Enqueue;
+                }
+
+                // 原文は全セッションが書き起こすので、最初のセッションの分だけを字幕に出す。
+                bool showOriginal = i == 0;
+                string prefix = mutual ? $"[→{code}] " : "";
+                string label = mutual ? $"→{code}" : "訳";
+                client.StatusChanged += status => Notify(() => Report(prefix + status));
+                client.SessionFailed += _ => Notify(() => StopRequested?.Invoke());
+                client.CaptionUpdated += update =>
+                {
+                    if (showOriginal || update.Current.Kind == CaptionKind.Translation)
+                        Notify(() => ShowCaption(update, label));
+                };
+                client.Start(sources[i], key, code, echoTargetLanguage: false);
+            }
+
+            Report(mutual
+                ? $"相互通訳を開始しました（{request.Language} ⇔ {request.PartnerLanguage}）。"
+                : "通訳を開始しました。");
             return true;
         }
         catch (Exception ex)
@@ -103,19 +137,17 @@ internal sealed class TranslationController
 
         void Notify(Action update) => Dispatcher.UIThread.Post(() =>
         {
-            if (ReferenceEquals(client, active))
+            if (ReferenceEquals(run, active))
                 update();
         });
     }
 
     public async Task StopAsync(string? message)
     {
-        var active = client;
-        client = null;
+        run = null;
         try
         {
-            if (active is not null)
-                await active.StopAsync();
+            await Task.WhenAll(clients.Select(client => client.StopAsync()));
         }
         catch (Exception)
         {
@@ -124,6 +156,8 @@ internal sealed class TranslationController
 
         try
         {
+            if (splitter is not null)
+                await splitter.DisposeAsync();
             microphone?.Dispose();
         }
         catch (Exception)
@@ -133,7 +167,7 @@ internal sealed class TranslationController
 
         try
         {
-            if (player is not null)
+            foreach (var player in players)
                 await player.DisposeAsync();
         }
         catch (Exception)
@@ -142,8 +176,10 @@ internal sealed class TranslationController
         }
         finally
         {
+            clients.Clear();
+            players.Clear();
+            splitter = null;
             microphone = null;
-            player = null;
             Level = -60;
             if (message is not null)
                 Report(message);
@@ -165,18 +201,19 @@ internal sealed class TranslationController
         Changed?.Invoke();
     }
 
-    private void ShowCaption(CaptionUpdate update)
+    private void ShowCaption(CaptionUpdate update, string translationLabel)
     {
+        var row = new CaptionRow(update.Current, translationLabel);
         if (update.Previous is { } previous)
         {
             for (int i = captions.Count - 1; i >= 0; i--)
             {
                 if (!ReferenceEquals(captions[i].Line, previous))
                     continue;
-                captions[i] = new CaptionRow(update.Current);
+                captions[i] = row;
                 return;
             }
         }
-        captions.Add(new CaptionRow(update.Current));
+        captions.Add(row);
     }
 }
