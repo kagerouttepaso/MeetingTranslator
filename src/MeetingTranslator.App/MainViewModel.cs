@@ -25,7 +25,7 @@ public partial class MainViewModel : ObservableObject
     private readonly AudioMonitor audio = new();
     private readonly TranslationPlayer translation = new();
     private readonly GeminiLiveClient client = new();
-    private readonly ApiKeyStore keyStore = ApiKeyStore.ForCurrentUser();
+    private readonly IApiKeyStore keyStore = ApiKeyStore.ForCurrentUser();
     private readonly AppLog log = Program.Log;
 
     public IReadOnlyList<AudioDevice> Inputs { get; } = [];

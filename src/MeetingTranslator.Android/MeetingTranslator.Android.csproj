@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>31</SupportedOSPlatformVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <ApplicationId>io.github.kagerouttepaso.meetingtranslator</ApplicationId>
+    <ApplicationTitle>ポケット通訳</ApplicationTitle>
+    <AndroidManifest>AndroidManifest.xml</AndroidManifest>
+    <!-- Debug APK を IDE の高速配置なしで端末にインストールできるようにする。 -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Android" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <ProjectReference Include="../MeetingTranslator.Core/MeetingTranslator.Core.csproj" />
+  </ItemGroup>
+</Project>

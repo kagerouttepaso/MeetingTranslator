@@ -5,7 +5,7 @@ using System.Text;
 namespace MeetingTranslator.Core;
 
 [SupportedOSPlatform("windows")]
-public sealed class ApiKeyStore(string path)
+public sealed class ApiKeyStore(string path) : IApiKeyStore
 {
     public static ApiKeyStore ForCurrentUser() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
