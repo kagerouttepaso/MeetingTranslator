@@ -16,7 +16,7 @@ public static class LiveProtocol
     public static readonly Uri Endpoint = new(
         "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent");
 
-    public static byte[] Setup(string targetLanguageCode) => JsonSerializer.SerializeToUtf8Bytes(new
+    public static byte[] Setup(string targetLanguageCode, bool echoTargetLanguage) => JsonSerializer.SerializeToUtf8Bytes(new
     {
         setup = new
         {
@@ -26,7 +26,7 @@ public static class LiveProtocol
             generationConfig = new
             {
                 responseModalities = new[] { "AUDIO" },
-                translationConfig = new { targetLanguageCode, echoTargetLanguage = true }
+                translationConfig = new { targetLanguageCode, echoTargetLanguage }
             }
         }
     });

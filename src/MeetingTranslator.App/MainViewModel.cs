@@ -115,7 +115,7 @@ public partial class MainViewModel : ObservableObject
             Report("訳音声の再生が停止しました。", error);
         };
         client.StatusChanged += message => Dispatcher.UIThread.Post(() => Report(message));
-        client.SessionFailed += () => Dispatcher.UIThread.Post(async () => await StopCaptionsAsync());
+        client.SessionFailed += _ => Dispatcher.UIThread.Post(async () => await StopCaptionsAsync());
         client.CaptionUpdated += update => Dispatcher.UIThread.Post(() => ShowCaption(update));
         client.AudioReceived += pcm => Dispatcher.UIThread.Post(() => PlayTranslation(pcm));
     }
@@ -274,7 +274,7 @@ public partial class MainViewModel : ObservableObject
 
         try
         {
-            client.Start(audio.StartCaptionSource(SelectedInput), key, SelectedLanguage.Code);
+            client.Start(audio.StartCaptionSource(SelectedInput), key, SelectedLanguage.Code, echoTargetLanguage: true);
             Report($"字幕 ON（訳先 {SelectedLanguage.Name}、API キー {ApiKeySource}）");
         }
         catch (Exception ex)

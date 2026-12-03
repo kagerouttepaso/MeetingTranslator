@@ -6,13 +6,13 @@ namespace MeetingTranslator.Core.Tests;
 public class LiveProtocolTests
 {
     [Theory]
-    [InlineData("en")]
-    [InlineData("ja")]
-    [InlineData("ko")]
-    [InlineData("zh-Hans")]
-    public void SetupEnablesBothTranscriptionsAndUsesSelectedLanguage(string code)
+    [InlineData("en", true)]
+    [InlineData("ja", false)]
+    [InlineData("ko", true)]
+    [InlineData("zh-Hans", true)]
+    public void SetupEnablesBothTranscriptionsAndUsesSelectedLanguage(string code, bool echoTargetLanguage)
     {
-        using var document = JsonDocument.Parse(LiveProtocol.Setup(code));
+        using var document = JsonDocument.Parse(LiveProtocol.Setup(code, echoTargetLanguage));
         var setup = document.RootElement.GetProperty("setup");
         Assert.Equal("models/gemini-4-live-translate", setup.GetProperty("model").GetString());
         Assert.Empty(setup.GetProperty("inputAudioTranscription").EnumerateObject());
@@ -21,7 +21,7 @@ public class LiveProtocolTests
         Assert.Equal("AUDIO", Assert.Single(config.GetProperty("responseModalities").EnumerateArray()).GetString());
         var translation = config.GetProperty("translationConfig");
         Assert.Equal(code, translation.GetProperty("targetLanguageCode").GetString());
-        Assert.True(translation.GetProperty("echoTargetLanguage").GetBoolean());
+        Assert.Equal(echoTargetLanguage, translation.GetProperty("echoTargetLanguage").GetBoolean());
     }
 
     [Fact]
