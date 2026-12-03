@@ -19,6 +19,9 @@ public sealed record TranslationLanguage(string Code, string Name);
 
 public partial class MainViewModel : ObservableObject
 {
+    private const string MissingKeyInstructions =
+        "Gemini API キーを入力して「保存」を押すか、環境変数 GEMINI_API_KEY を設定してください。";
+
     private readonly AudioMonitor audio = new();
     private readonly TranslationPlayer translation = new();
     private readonly GeminiLiveClient client = new();
@@ -222,6 +225,12 @@ public partial class MainViewModel : ObservableObject
             else
                 translation.Start(TranslationOutput!);
             Report(stopping ? "訳音声 OFF" : $"訳音声 ON（{TranslationOutput!.Name}）");
+            if (!stopping && !audio.HasCaptionSource)
+            {
+                Report(ReadKey() is null
+                    ? $"訳音声を受信できません。{MissingKeyInstructions}"
+                    : "訳音声の受信待ちです。「字幕を ON」を押してください。");
+            }
         }
         catch (Exception ex)
         {
@@ -254,7 +263,7 @@ public partial class MainViewModel : ObservableObject
         var key = ReadKey();
         if (key is null)
         {
-            Report("字幕を開始できません。Gemini API キーを入力して「保存」を押すか、環境変数 GEMINI_API_KEY を設定してください。");
+            Report($"字幕と訳音声を受信できません。{MissingKeyInstructions}");
             return;
         }
         if (SelectedInput is null)
