@@ -92,7 +92,9 @@ public partial class MainViewModel : ObservableObject
         : "";
     public string PassthroughAction => audio.IsMonitoring ? "素通しを停止" : "素通しを開始";
     public string CaptionAction => audio.HasCaptionSource ? "字幕を OFF" : "字幕を ON";
-    public string TranslationAction => translation.IsPlaying ? "訳音声を OFF" : "訳音声を ON";
+    // 相互通訳の訳音声は相手向けと自分向けの2台を対で使う。どちらか一方でも鳴っていれば再生中とする。
+    private bool IsTranslationPlaying => translation.IsPlaying || ownTranslation.IsPlaying;
+    public string TranslationAction => IsTranslationPlaying ? "訳音声を OFF" : "訳音声を ON";
 
     public MainViewModel()
     {
@@ -130,13 +132,16 @@ public partial class MainViewModel : ObservableObject
             await StopCaptionsAsync();
             RefreshAudioControls();
         });
+        // 片方の出力が切断などで止まったら、対のプレーヤーも止める。残った音声だけが鳴り続けるのを防ぐ。
         translation.PlaybackStopped += error =>
         {
+            ownTranslation.Stop();
             RefreshAudioControls();
             Report("訳音声の再生が停止しました。", error);
         };
         ownTranslation.PlaybackStopped += error =>
         {
+            translation.Stop();
             RefreshAudioControls();
             Report("自分向けの訳音声の再生が停止しました。", error);
         };
@@ -252,7 +257,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanToggleTranslation))]
     private void ToggleTranslation()
     {
-        bool stopping = translation.IsPlaying;
+        bool stopping = IsTranslationPlaying;
         try
         {
             if (stopping)
